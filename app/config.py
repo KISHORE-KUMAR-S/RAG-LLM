@@ -16,7 +16,7 @@ class Settings(BaseSettings):
     # LangSmith
     langchain_tracing_v2: bool = True
     langchain_api_key: str = ""
-    langchain_project: str = "production-llm-rag-api"
+    langchain_project: str = "production-rag-llm-api"
 
     # Application
     app_env: str = "development"
