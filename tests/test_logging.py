@@ -1,177 +1,98 @@
-# tests/test_monitoring_manual.py
-
 import json
+import logging
 import time
 
-from app.monitoring import (
-    get_logger,
-    MetricsCollector,
-    RequestTimer,
-)
+import pytest
+
+from app.monitoring import JSONFormatter, MetricsCollector, RequestTimer, get_logger
 
 
-def print_section(title: str):
-    print("\n" + "=" * 80)
-    print(title)
-    print("=" * 80)
-
-
-def record_and_print(
-    metrics: MetricsCollector,
-    latency_ms: float,
-    input_tokens: int,
-    output_tokens: int,
-    cache_hit: bool = False,
-    error: bool = False,
-):
-    metrics.record_request(
-        latency_ms=latency_ms,
-        input_tokens=input_tokens,
-        output_tokens=output_tokens,
-        cache_hit=cache_hit,
-        error=error,
+def test_json_formatter_outputs_structured_json():
+    formatter = JSONFormatter()
+    record = logging.LogRecord(
+        name="test",
+        level=logging.INFO,
+        pathname=__file__,
+        lineno=1,
+        msg="request complete",
+        args=(),
+        exc_info=None,
     )
+    record.extra_data = {"thread_id": "demo-1", "cache_hit": True}
 
-    print(
-        json.dumps(
-            {
-                "latency_ms": round(latency_ms, 2),
-                "input_tokens": input_tokens,
-                "output_tokens": output_tokens,
-                "cache_hit": cache_hit,
-                "error": error,
-            },
-            indent=2,
-        )
-    )
+    payload = json.loads(formatter.format(record))
+
+    assert payload["level"] == "INFO"
+    assert payload["message"] == "request complete"
+    assert payload["thread_id"] == "demo-1"
+    assert payload["cache_hit"] is True
+    assert "timestamp" in payload
 
 
-def main():
-    logger = get_logger()
+def test_get_logger_reuses_single_configured_logger():
+    logger_a = get_logger("test-logger")
+    logger_b = get_logger("test-logger")
+
+    assert logger_a is logger_b
+    assert len(logger_a.handlers) == 1
+    assert isinstance(logger_a.handlers[0].formatter, JSONFormatter)
+
+
+def test_metrics_collector_records_summary():
     metrics = MetricsCollector()
 
-    # ------------------------------------------------------------------
-    # Structured Logging
-    # ------------------------------------------------------------------
-
-    print_section("STRUCTURED LOGGING TEST")
-
-    logger.info(
-        "Application started",
-        extra={
-            "extra_data": {
-                "environment": "development",
-                "version": "1.0.0",
-            }
-        },
-    )
-
-    logger.info(
-        "Cache hit",
-        extra={
-            "extra_data": {
-                "query": "What is Python?",
-                "cache_hit": True,
-            }
-        },
-    )
-
-    logger.warning(
-        "Rate limit warning",
-        extra={
-            "extra_data": {
-                "client_ip": "127.0.0.1",
-            }
-        },
-    )
-
-    try:
-        raise RuntimeError("Simulated provider failure")
-    except Exception:
-        logger.exception("Provider request failed")
-
-    # ------------------------------------------------------------------
-    # Request Timer
-    # ------------------------------------------------------------------
-
-    print_section("REQUEST TIMER TEST")
-
-    with RequestTimer() as timer:
-        time.sleep(0.25)
-
-    print(
-        json.dumps(
-            {
-                "elapsed_ms": round(timer.elapsed_ms, 2),
-            },
-            indent=2,
-        )
-    )
-
-    # ------------------------------------------------------------------
-    # Metrics Collection
-    # ------------------------------------------------------------------
-
-    print_section("METRICS COLLECTION")
-
-    with RequestTimer() as timer:
-        time.sleep(0.10)
-
-    print("\nRequest #1")
-    record_and_print(
-        metrics,
-        latency_ms=timer.elapsed_ms,
-        input_tokens=120,
-        output_tokens=60,
+    metrics.record_request(
+        latency_ms=100,
+        input_tokens=10,
+        output_tokens=5,
         cache_hit=True,
     )
-
-    with RequestTimer() as timer:
-        time.sleep(0.20)
-
-    print("\nRequest #2")
-    record_and_print(
-        metrics,
-        latency_ms=timer.elapsed_ms,
-        input_tokens=250,
-        output_tokens=100,
-        cache_hit=False,
-    )
-
-    with RequestTimer() as timer:
-        time.sleep(0.15)
-
-    print("\nRequest #3")
-    record_and_print(
-        metrics,
-        latency_ms=timer.elapsed_ms,
-        input_tokens=300,
-        output_tokens=150,
+    metrics.record_request(
+        latency_ms=200,
+        input_tokens=20,
+        output_tokens=10,
         cache_hit=False,
         error=True,
     )
-
-    print("\nRecording rate limit event...")
     metrics.record_rate_limit()
-
-    print("Recording provider failure...")
     metrics.record_provider_failure()
 
-    # ------------------------------------------------------------------
-    # Metrics Summary
-    # ------------------------------------------------------------------
+    summary = metrics.summary
 
-    print_section("METRICS SUMMARY")
+    assert summary["requests_total"] == 2
+    assert summary["errors_total"] == 1
+    assert summary["success_rate"] == 50
+    assert summary["avg_latency_ms"] == 150
+    assert summary["input_tokens"] == 30
+    assert summary["output_tokens"] == 15
+    assert summary["cache_hits"] == 1
+    assert summary["cache_misses"] == 1
+    assert summary["cache_hit_rate"] == 50
+    assert summary["rate_limit_events"] == 1
+    assert summary["provider_failures"] == 1
 
-    print(
-        json.dumps(
-            metrics.summary,
-            indent=2,
-        )
-    )
 
-    print_section("TEST COMPLETE")
+def test_metrics_increment_known_counters():
+    metrics = MetricsCollector()
+
+    metrics.increment("rate_limit_exceeded")
+    metrics.increment("provider_failure")
+    metrics.increment("request_total")
+
+    assert metrics.rate_limit_events == 1
+    assert metrics.provider_failures == 1
+    assert metrics.request_total == 1
 
 
-if __name__ == "__main__":
-    main()
+def test_metrics_increment_rejects_unknown_counter():
+    metrics = MetricsCollector()
+
+    with pytest.raises(ValueError, match="Unknown metric"):
+        metrics.increment("does_not_exist")
+
+
+def test_request_timer_measures_elapsed_milliseconds():
+    with RequestTimer() as timer:
+        time.sleep(0.01)
+
+    assert timer.elapsed_ms >= 1

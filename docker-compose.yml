@@ -1,0 +1,25 @@
+services:
+  agent-api:
+    build: .
+    ports:
+      - "8000:8000"
+      - "11434:11434"  # Ollama API port
+    env_file:
+      - .env
+    environment:
+      - APP_ENV=production
+      - LOG_LEVEL=INFO
+      - OLLAMA_HOST=localhost:11434
+    volumes:
+      - ollama_data:/root/.ollama  # Persist Ollama models
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s  # Increased for Ollama model loading
+    restart: unless-stopped
+
+volumes:
+  ollama_data:
+    driver: local

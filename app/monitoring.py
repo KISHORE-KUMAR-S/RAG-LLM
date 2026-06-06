@@ -1,9 +1,8 @@
-import logging
 import json
+import logging
+import statistics
 import time
 from datetime import datetime, timezone
-from functools import wraps
-from typing import Any, Callable
 
 class JSONFormatter(logging.Formatter):
     """Format log records as JSON for log aggregation (ELK, Datadog, etc.)."""
@@ -33,12 +32,6 @@ def get_logger(name: str = "production-llm-rag-api") -> logging.Logger:
         logger.setLevel(logging.INFO)
     
     return logger
-
-import time
-import statistics
-from functools import wraps
-from typing import Callable, Any
-
 
 class MetricsCollector:
     def __init__(self):

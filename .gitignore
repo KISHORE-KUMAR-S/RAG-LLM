@@ -10,3 +10,7 @@ wheels/
 .venv
 .env
 .vscode/settings.json
+DOCKER_SETUP.md
+README.md
+TESTING.md
+

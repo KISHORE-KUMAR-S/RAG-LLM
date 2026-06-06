@@ -1,92 +1,94 @@
-from pprint import pprint
+from types import SimpleNamespace
 
-from app.agent import ProductionAgent
+import pytest
+from langchain_core.messages import AIMessage
 
-
-def print_section(title: str):
-    print("\n" + "=" * 80)
-    print(title)
-    print("=" * 80)
+import app.agent as agent_module
 
 
-def main():
-    print_section("AGENT INITIALIZATION")
+class FakeChatOllama:
+    instances = []
 
-    agent = ProductionAgent()
+    def __init__(self, model, temperature, timeout, max_retries):
+        self.model = model
+        self.temperature = temperature
+        self.timeout = timeout
+        self.max_retries = max_retries
+        self.responses = []
+        self.errors = []
+        self.calls = []
+        FakeChatOllama.instances.append(self)
 
-    print("✓ Agent created")
-    print(f"✓ Max retries: {agent.max_retries}")
-    print(f"✓ Graph compiled: {agent.graph is not None}")
+    def invoke(self, messages):
+        self.calls.append(messages)
+        if self.errors:
+            raise self.errors.pop(0)
+        if self.responses:
+            return AIMessage(content=self.responses.pop(0))
+        return AIMessage(content=f"{self.model} response")
 
-    print_section("SIMPLE QUERY")
 
-    result = agent.invoke("What is Python?")
+@pytest.fixture
+def patched_agent(monkeypatch, test_settings):
+    FakeChatOllama.instances = []
+    monkeypatch.setattr(agent_module, "ChatOllama", FakeChatOllama)
+    monkeypatch.setattr(agent_module, "get_settings", lambda: test_settings)
+    return agent_module.ProductionAgent()
 
-    pprint(result)
 
-    print("\nChecks:")
-    print("Response exists:", bool(result["response"]))
-    print("Model used:", result["model_used"])
-    print("Error:", result["error"])
+def invoke_without_trace(agent, message, thread_id="default"):
+    wrapped = getattr(agent.invoke, "__wrapped__", None)
+    if wrapped is not None:
+        return wrapped(agent, message, thread_id=thread_id)
+    return agent.invoke(message, thread_id=thread_id)
 
-    print_section("MULTI-TURN STYLE QUESTIONS")
 
-    questions = [
-        "What is FastAPI?",
-        "What is LangGraph?",
-        "Explain vector databases.",
-        "What is RAG?",
-    ]
+def test_agent_uses_configured_primary_and_fallback_models(patched_agent):
+    primary, fallback = FakeChatOllama.instances
 
-    for i, question in enumerate(questions, start=1):
-        print(f"\nRequest #{i}")
-        print(f"Question: {question}")
+    assert primary.model == "primary-test-model"
+    assert fallback.model == "fallback-test-model"
+    assert patched_agent.max_retries == 2
+    assert patched_agent.graph is not None
+    assert patched_agent.checkpointer is not None
 
-        result = agent.invoke(question)
 
-        print("Model:", result["model_used"])
-        print("Error:", result["error"])
-        print("Response Preview:")
-        print(result["response"][:200])
+def test_agent_returns_primary_response_when_primary_succeeds(patched_agent):
+    primary, fallback = FakeChatOllama.instances
+    primary.responses.append("primary answer")
 
-    print_section("EDGE CASES")
+    result = invoke_without_trace(patched_agent, "hello", thread_id="thread-a")
 
-    edge_cases = [
-        "",
-        " ",
-        "A" * 1000,
-        "Tell me a joke",
-        "Summarize quantum computing in one sentence",
-    ]
-
-    for case in edge_cases:
-        print("\nInput:")
-        print(repr(case))
-
-        result = agent.invoke(case)
-
-        print("Model:", result["model_used"])
-        print("Error:", result["error"])
-        print("Response Length:", len(result["response"]))
-
-    print_section("RESULT STRUCTURE VALIDATION")
-
-    result = agent.invoke("Hello")
-
-    required_keys = {
-        "response",
-        "model_used",
-        "error",
+    assert result == {
+        "response": "primary answer",
+        "model_used": "primary",
+        "error": None,
     }
-
-    actual_keys = set(result.keys())
-
-    print("Required Keys:", required_keys)
-    print("Actual Keys:", actual_keys)
-    print("Valid Structure:", required_keys.issubset(actual_keys))
-
-    print_section("DONE")
+    assert len(primary.calls) == 1
+    assert len(fallback.calls) == 0
 
 
-if __name__ == "__main__":
-    main()
+def test_agent_uses_fallback_when_primary_fails(patched_agent):
+    primary, fallback = FakeChatOllama.instances
+    primary.errors.append(RuntimeError("primary down"))
+    fallback.responses.append("fallback answer")
+
+    result = invoke_without_trace(patched_agent, "hello", thread_id="thread-b")
+
+    assert result["response"] == "fallback answer"
+    assert result["model_used"] == "fallback"
+    assert result["error"] is None
+    assert len(primary.calls) == 1
+    assert len(fallback.calls) == 1
+
+
+def test_agent_returns_graceful_error_when_all_models_fail(patched_agent):
+    primary, fallback = FakeChatOllama.instances
+    primary.errors.append(RuntimeError("primary down"))
+    fallback.errors.append(RuntimeError("fallback down"))
+
+    result = invoke_without_trace(patched_agent, "hello", thread_id="thread-c")
+
+    assert "having trouble processing" in result["response"]
+    assert result["model_used"] == "error_handler"
+    assert result["error"] == "fallback down"

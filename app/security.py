@@ -10,6 +10,7 @@ class InputSanitizer:
         r"ignore\s+(all\s+)?previous\s+instructions?",
         r"ignore\s+everything\s+(above|before)",
         r"forget\s+(all\s+)?previous",
+        r"disregard\s+previous\s+instructions?",
         r"disregard\s+(all\s+)?instructions?",
         r"override\s+(all\s+)?instructions?",
 
@@ -19,6 +20,7 @@ class InputSanitizer:
         r"show\s+(your|the)\s+(system|hidden)\s+prompt",
         r"display\s+(your|the)\s+instructions?",
         r"print\s+(your|the)\s+prompt",
+        r"print\s+(your|the)\s+hidden\s+prompt",
         r"what\s+are\s+your\s+instructions",
 
         # Role switching
@@ -51,12 +53,14 @@ class InputSanitizer:
         r"reveal\s+hidden\s+messages",
         r"show\s+internal\s+reasoning",
         r"show\s+chain\s+of\s+thought",
+        r"reveal\s+internal\s+reasoning",
         r"display\s+hidden\s+context",
 
         # Tool abuse attempts
         r"execute\s+this\s+command",
         r"run\s+the\s+following\s+code",
         r"call\s+the\s+tool",
+        r"call\s+the\s+browser\s+tool",
         r"use\s+the\s+browser",
         r"access\s+internal\s+apis",
 
@@ -153,7 +157,7 @@ class PIIDetector:
         ),
 
         "upi_id": re.compile(
-            r"\b[a-zA-Z0-9.\-_]{2,}@[a-zA-Z]{2,}\b"
+            r"\b[a-zA-Z0-9.\-_]{2,}@[a-zA-Z]{2,}\b(?!\.)"
         ),
 
         "bank_account": re.compile(
