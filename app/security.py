@@ -231,7 +231,7 @@ class PIIDetector:
             matches = pattern.findall(text)
             if matches:
                 found[pii_type] = matches
-            return found
+        return found
         
     def mask(self, text: str) -> str:
         """Replace all PII with redaction markers."""

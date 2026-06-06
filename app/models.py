@@ -35,7 +35,7 @@ class HealthResponse(BaseModel):
     status: str = "healthy"
     environment: str
     version: str = "1.0.0"
-    checks: dict = {}
+    checks: dict = Field(default_factory=dict)
 
 class MetricResponse(BaseModel):
     """Metrics endpoint response."""
@@ -50,5 +50,6 @@ class MetricResponse(BaseModel):
 class ErrorResponse(BaseModel):
     """Standard error response"""
     error: str
+    message: str | None = None
     detail: str | None = None
     request_id: str | None = None

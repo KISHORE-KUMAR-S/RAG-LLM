@@ -88,6 +88,21 @@ class MetricsCollector:
     def record_provider_failure(self):
         self.provider_failures += 1
 
+    def increment(self, metric_name: str):
+        """Increment a named counter used by exception handlers."""
+        if metric_name == "rate_limit_exceeded":
+            self.record_rate_limit()
+        elif metric_name == "provider_failure":
+            self.record_provider_failure()
+        elif hasattr(self, metric_name):
+            current_value = getattr(self, metric_name)
+            if isinstance(current_value, int):
+                setattr(self, metric_name, current_value + 1)
+            else:
+                raise ValueError(f"Metric '{metric_name}' is not an integer counter")
+        else:
+            raise ValueError(f"Unknown metric '{metric_name}'")
+
     @property
     def summary(self):
         if self.latencies:

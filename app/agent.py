@@ -2,6 +2,7 @@ from typing import Optional
 from typing_extensions import TypedDict, Annotated
 from langgraph.graph import StateGraph, START, END
 from langgraph.graph.message import add_messages
+from langgraph.checkpoint.memory import MemorySaver
 from langchain_ollama import ChatOllama
 from langchain_core.messages import HumanMessage, AIMessage, BaseMessage
 from langsmith import traceable
@@ -31,20 +32,21 @@ class ProductionAgent:
         settings = get_settings()
 
         self.primary_llm = ChatOllama(
-            model="llama3.2", 
+            model=settings.primary_model,
             temperature=0, 
             timeout=30, 
             max_retries=0
         )
 
         self.fallback_llm = ChatOllama(
-            model="llama3.2", 
+            model=settings.fallback_model,
             temperature=0, 
             timeout=30, 
             max_retries=0
         )
 
         self.max_retries = settings.max_retries
+        self.checkpointer = MemorySaver()
         self.graph = self._build_graph()
 
     def _build_graph(self):
@@ -69,7 +71,7 @@ class ProductionAgent:
         def try_fallback(state: AgentState) -> dict:
             """Fallback to secondary model."""
             try:
-                response = self.primary_llm.invoke(state["messages"])
+                response = self.fallback_llm.invoke(state["messages"])
                 return{
                     "messages": [response],
                     "error": None,
@@ -132,21 +134,24 @@ class ProductionAgent:
 
         graph.add_edge("error", END)
 
-        return graph.compile()
+        return graph.compile(checkpointer=self.checkpointer)
     
     @traceable(name="production_agent_invoke")
-    def invoke(self, message: str) -> dict:
+    def invoke(self, message: str, thread_id: str = "default") -> dict:
         """
         Invoke the agent with a user message.
         Returns: {"response": str, "model_used": str, "error": str | None}
         """
 
-        result = self.graph.invoke({
-            "messages": [HumanMessage(content=message)],
-            "error": None,
-            "retry_count": 0,
-            "model_used": ""
-        })
+        result = self.graph.invoke(
+            {
+                "messages": [HumanMessage(content=message)],
+                "error": None,
+                "retry_count": 0,
+                "model_used": ""
+            },
+            config={"configurable": {"thread_id": thread_id}},
+        )
 
         return {
             "response": result["messages"][-1].content,
