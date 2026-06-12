@@ -1,0 +1,9 @@
+INFO:     Started server process [3048]
+INFO:     Waiting for application startup.
+{"timestamp": "2026-06-11T16:02:01.975972+00:00", "level": "INFO", "message": "Starting production API...", "module": "main", "function": "lifespan", "environment": "development", "primary_model": "llama3.2", "rag_enabled": true, "rag_embed_model": "nomic-embed-text", "rag_db_path": "./lancedb_data"}
+{"timestamp": "2026-06-11T16:02:03.455661+00:00", "level": "INFO", "message": "RAG initialised: 2 chunks in store", "module": "main", "function": "lifespan"}
+{"timestamp": "2026-06-11T16:02:03.455661+00:00", "level": "INFO", "message": "All components initialised. Ready to serve requests.", "module": "main", "function": "lifespan"}
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8001 (Press CTRL+C to quit)
+INFO:     127.0.0.1:63429 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63430 - "GET /health HTTP/1.1" 200 OK

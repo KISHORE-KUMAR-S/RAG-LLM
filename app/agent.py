@@ -4,7 +4,7 @@ from langgraph.graph import StateGraph, START, END
 from langgraph.graph.message import add_messages
 from langgraph.checkpoint.memory import MemorySaver
 from langchain_ollama import ChatOllama
-from langchain_core.messages import HumanMessage, AIMessage, BaseMessage
+from langchain_core.messages import HumanMessage, AIMessage, AIMessageChunk, BaseMessage
 from langsmith import traceable
 
 from app.config import get_settings
@@ -157,4 +157,39 @@ class ProductionAgent:
             "response": result["messages"][-1].content,
             "model_used": result.get("model_used", "unknown"),
             "error": result.get("error")
+        }
+
+    async def astream(self, message: str, thread_id: str = "default"):
+        """
+        Token-level streaming variant of invoke().
+
+        Yields {"type": "token", "text": str} for each LLM token, then one
+        final {"type": "final", "response": str, "model_used": str,
+        "error": str | None} read from the finished graph state.
+
+        Note: the error-handler node returns a whole AIMessage (no LLM call),
+        so its text arrives only in the final event — callers must render the
+        final response even when no tokens were streamed.
+        """
+        config = {"configurable": {"thread_id": thread_id}}
+
+        async for chunk, _meta in self.graph.astream(
+            {
+                "messages": [HumanMessage(content=message)],
+                "error": None,
+                "retry_count": 0,
+                "model_used": "",
+            },
+            config=config,
+            stream_mode="messages",
+        ):
+            if isinstance(chunk, AIMessageChunk) and chunk.content:
+                yield {"type": "token", "text": chunk.content}
+
+        state = self.graph.get_state(config).values
+        yield {
+            "type": "final",
+            "response": state["messages"][-1].content,
+            "model_used": state.get("model_used", "unknown"),
+            "error": state.get("error"),
         }

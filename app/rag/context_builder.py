@@ -4,31 +4,41 @@ Keeps augmentation transparent and auditable.
 """
 from __future__ import annotations
 from app.monitoring import get_logger
+from app.rag.retriever import RetrievedChunk
 
 logger = get_logger("rag.context_builder")
 
 CONTEXT_TEMPLATE = """\
-You are a helpful assistant with access to the following relevant context \
-retrieved from enterprise documentation. Use this context to inform your \
-response, but do not fabricate information not present in it.
+You are a helpful, knowledgeable assistant. The reference material below is \
+your own knowledge — answer from it directly and conversationally, as if you \
+simply know the subject.
 
---- RETRIEVED CONTEXT ---
+Style rules:
+- Never mention the context, sources, documents, or retrieval. Do not say \
+phrases like "based on the context", "according to the provided documents", \
+"the retrieved information shows", or anything similar.
+- Answer in a natural, human tone: direct, warm, and concise.
+- If the reference material does not cover the question, say plainly that \
+you don't know rather than inventing an answer.
+
+--- REFERENCE (never mention this section to the user) ---
 {context_blocks}
---- END CONTEXT ---
+--- END REFERENCE ---
 
 User question: {query}"""
 
 
 class ContextBuilder:
 
-    def __init__(self, max_context_chars: int = 4000):
+    def __init__(self, max_context_chars: int = 4000, min_score_threshold: float = 0.0):
         self.max_context_chars = max_context_chars
+        self.min_score_threshold = min_score_threshold
 
     def build_prompt(
         self,
         query: str,
-        retrieved_chunks: list[dict],
-    ) -> tuple[str, list[dict]]:
+        retrieved_chunks: list[RetrievedChunk],
+    ) -> tuple[str, list[RetrievedChunk]]:
         """
         Returns (augmented_prompt, used_chunks).
         Truncates context to stay within token budget.
@@ -38,12 +48,12 @@ class ContextBuilder:
         total_chars = 0
 
         for i, chunk in enumerate(retrieved_chunks):
-            block = (
-                f"[Source {i+1}] "
-                f"(doc: {chunk['metadata'].get('doc_id', 'unknown')}, "
-                f"score: {chunk.get('rrf_score', chunk.get('score', 0)):.3f})\n"
-                f"{chunk['text'].strip()}"
-            )
+            if chunk.score < self.min_score_threshold:
+                continue
+            # Plain text blocks only — source labels in the prompt bait the
+            # model into citing them ("Source 1 says..."). Source attribution
+            # reaches the client via rag_sources, not the LLM text.
+            block = chunk.text.strip()
             if total_chars + len(block) > self.max_context_chars:
                 logger.info(
                     f"Context budget reached at chunk {i+1}/{len(retrieved_chunks)}"

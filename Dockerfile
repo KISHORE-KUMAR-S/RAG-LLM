@@ -1,41 +1,35 @@
-FROM python:3.12-slim-bookworm
+FROM python:3.12-slim
 
 WORKDIR /app
 
-# Install required system packages
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    curl \
+ENV PYTHONUNBUFFERED=1 \
+    UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy
+
+RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
     wget \
     ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-# Install Ollama
-RUN curl -fsSL https://ollama.ai/install.sh | sh
+RUN pip install --no-cache-dir uv
 
-# Install uv (fast Python package manager)
-RUN pip install uv
+# Dependencies first — cached layer, only invalidated when lock changes.
+# --no-install-project: project source not copied yet; app runs from cwd anyway.
+COPY pyproject.toml uv.lock ./
+RUN uv sync --frozen --no-dev --no-install-project
 
-# Copy dependency files first (Docker layer caching)
-COPY pyproject.toml .
-COPY uv.lock* .
-
-# Install dependencies
-RUN uv sync --frozen --no-dev
-
-# Copy application code
 COPY app/ app/
+COPY scripts/ scripts/
 
-# Create non-root user for security
-RUN useradd --create-home appuser
+# Writable dirs for embedded LanceDB index and source documents
+RUN mkdir -p /app/lancedb_data /app/documents \
+    && useradd -m appuser && chown -R appuser:appuser /app
+
 USER appuser
 
-# Expose Ports
-EXPOSE 8000 11434
+EXPOSE 8001
 
-# Health check for API
-HEALTHCHECK --interval=30s --timeout=30s --start-period=5s --retries=3 \
-    CMD curl -f http://localhost:8000/health || exit 1
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+    CMD wget --spider -q http://localhost:8001/health || exit 1
 
-# Start Ollama in background and run the API
-CMD ollama serve & sleep 5 && ollama pull llama3.2 & \
-    uv run uvicorn app.main:app --host 0.0.0.0 --port 8000
+CMD ["uv", "run", "--no-sync", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8001"]

@@ -10,7 +10,21 @@ wheels/
 .venv
 .env
 .vscode/settings.json
+
+# Markdown
 DOCKER_SETUP.md
 README.md
 TESTING.md
+SECURITY_VERIFICATION_REPORT.md
+PRODUCTION_READINESS.md
+DOCKER_QUICK_START.md
+DOCKER_BUILD.md
+GITHUB_ACTIONS_REFERENCE.md
+GITHUB_ACTIONS_SETUP.md
+GITHUB_ACTIONS.md
 
+# Documents
+documents/*.pdf
+
+# Lance DB Chunks
+lancedb_data/*

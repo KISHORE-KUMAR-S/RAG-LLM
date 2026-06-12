@@ -1,0 +1,13 @@
+.git
+.env
+__pycache__
+*.pyc
+.venv
+lancedb_data
+documents
+frontend
+tests
+*.log
+*.egg-info
+.pytest_cache
+README.md

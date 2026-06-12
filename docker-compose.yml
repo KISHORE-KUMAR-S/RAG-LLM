@@ -1,25 +1,76 @@
 services:
-  agent-api:
-    build: .
+  ollama:
+    image: ollama/ollama:latest
+    container_name: ollama
+
+    # Loopback-only: host dev (uvicorn) can reach Ollama, but it is not
+    # exposed on the LAN. agent-api uses the internal network (ollama:11434).
     ports:
-      - "8000:8000"
-      - "11434:11434"  # Ollama API port
+      - "127.0.0.1:11434:11434"
+
+    volumes:
+      - ollama_data:/root/.ollama
+
+    environment:
+      OLLAMA_KEEP_ALIVE: 24h
+
+    healthcheck:
+      test: ["CMD", "ollama", "ps"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+    restart: unless-stopped
+
+  agent-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+
+    container_name: production-llm-agent-api
+
+    ports:
+      - "8001:8001"
+
     env_file:
       - .env
+
     environment:
-      - APP_ENV=production
-      - LOG_LEVEL=INFO
-      - OLLAMA_HOST=localhost:11434
+      APP_ENV: production
+      LOG_LEVEL: INFO
+      RAG_OLLAMA_URL: http://ollama:11434
+      RAG_DB_PATH: /app/lancedb_data
+
     volumes:
-      - ollama_data:/root/.ollama  # Persist Ollama models
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
-      interval: 30s
-      timeout: 10s
-      retries: 5
-      start_period: 60s  # Increased for Ollama model loading
+      - lancedb_data:/app/lancedb_data
+      - ./documents:/app/documents:ro
+
+    depends_on:
+      ollama:
+        condition: service_healthy
+
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        # Baked into the JS bundle — points the browser at the host-published API port.
+        VITE_API_BASE: http://localhost:8001
+
+    container_name: production-llm-frontend
+
+    # Port 5174 must match the agent-api CORS allowlist (app/main.py).
+    ports:
+      - "5174:80"
+
+    depends_on:
+      - agent-api
+
     restart: unless-stopped
 
 volumes:
   ollama_data:
-    driver: local
+  lancedb_data:
