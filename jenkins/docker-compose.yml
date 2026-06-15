@@ -1,0 +1,25 @@
+# Jenkins controller with Docker CLI access to the host daemon.
+# Run:  docker compose -f jenkins/docker-compose.yml up -d
+# UI:   http://localhost:8080  (initial password: see command in jenkins/README.md)
+#
+# Kept separate from the app's docker-compose.yml on purpose — CI infra
+# should not restart when the app stack does.
+
+services:
+  jenkins:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: jenkins
+    ports:
+      - "8080:8080"
+      - "50000:50000"
+    volumes:
+      - jenkins_home:/var/jenkins_home
+      # Docker Desktop on Windows exposes the Linux daemon socket inside
+      # containers at this path — works for WSL2 backend.
+      - /var/run/docker.sock:/var/run/docker.sock
+    restart: unless-stopped
+
+volumes:
+  jenkins_home:

@@ -133,8 +133,9 @@ app.state.limiter = limiter
 
 app.add_middleware(
     CORSMiddleware,
-    # Dev frontend origins; restrict via env/reverse proxy in production
-    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:5174", "http://127.0.0.1:5174"],
+    # Origins come from CORS_ALLOW_ORIGINS (comma-separated). Defaults to the
+    # local dev frontends; set it to your deployed URL in production.
+    allow_origins=get_settings().cors_origins_list,
     allow_methods=["*"],
     allow_headers=["*"],
 )

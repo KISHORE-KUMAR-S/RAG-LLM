@@ -40,6 +40,17 @@ class Settings(BaseSettings):
     rag_ingest_api_key: str = ""  # required for /ingest; endpoint is disabled while unset
     admin_api_key: str = ""  # if set, /metrics and /cache/stats require X-API-Key header
 
+    # Comma-separated browser origins allowed by CORS. In production set this to
+    # your deployed frontend URL, e.g. "http://<ec2-public-dns>:5174".
+    cors_allow_origins: str = (
+        "http://localhost:5173,http://127.0.0.1:5173,"
+        "http://localhost:5174,http://127.0.0.1:5174"
+    )
+
+    @property
+    def cors_origins_list(self) -> list[str]:
+        return [o.strip() for o in self.cors_allow_origins.split(",") if o.strip()]
+
     model_config = {"env_file": ".env", "extra": "ignore"}
 
     @property

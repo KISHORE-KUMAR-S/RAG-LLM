@@ -24,6 +24,7 @@ services:
     restart: unless-stopped
 
   agent-api:
+    image: production-rag-llm/agent-api:latest
     build:
       context: .
       dockerfile: Dockerfile
@@ -41,6 +42,9 @@ services:
       LOG_LEVEL: INFO
       RAG_OLLAMA_URL: http://ollama:11434
       RAG_DB_PATH: /app/lancedb_data
+      # Browser origin allowed by CORS. PUBLIC_HOST defaults to localhost for
+      # local runs; on EC2 set it (in .env) to the instance's public DNS/IP.
+      CORS_ALLOW_ORIGINS: "http://${PUBLIC_HOST:-localhost}:5174,http://localhost:5174,http://127.0.0.1:5174"
 
     volumes:
       - lancedb_data:/app/lancedb_data
@@ -53,12 +57,15 @@ services:
     restart: unless-stopped
 
   frontend:
+    image: production-rag-llm/frontend:latest
     build:
       context: ./frontend
       dockerfile: Dockerfile
       args:
-        # Baked into the JS bundle — points the browser at the host-published API port.
-        VITE_API_BASE: http://localhost:8001
+        # Baked into the JS bundle — points the browser at the host-published API
+        # port. PUBLIC_HOST defaults to localhost; set it in .env on EC2 to the
+        # instance public DNS/IP so the browser can reach the API.
+        VITE_API_BASE: http://${PUBLIC_HOST:-localhost}:8001
 
     container_name: production-llm-frontend
 

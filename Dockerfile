@@ -30,6 +30,6 @@ USER appuser
 EXPOSE 8001
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-    CMD wget --spider -q http://localhost:8001/health || exit 1
+    CMD wget -q -O /dev/null http://localhost:8001/health || exit 1
 
 CMD ["uv", "run", "--no-sync", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8001"]
