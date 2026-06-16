@@ -14,10 +14,14 @@ pipeline {
 
     environment {
         // --- Amazon ECR ---
-        // Put your 12-digit AWS account id here. Leave empty to skip the ECR push.
-        AWS_ACCOUNT    = ''
+        // AWS_ACCOUNT (12-digit account id) and PUBLIC_HOST (the EC2 instance's
+        // public DNS/IP) are NOT committed here. Set them as Jenkins global
+        // environment variables: Manage Jenkins -> System -> Global properties
+        // -> "Environment variables". When AWS_ACCOUNT is unset the ECR push and
+        // deploy stages are skipped (see their `when` guards). PUBLIC_HOST falls
+        // back to "localhost" for local runs.
         AWS_REGION     = 'us-east-1'
-        // ECR registry host, derived from the two values above.
+        // ECR registry host. env.AWS_ACCOUNT comes from the global env var above.
         ECR_REGISTRY   = "${env.AWS_ACCOUNT}.dkr.ecr.${env.AWS_REGION}.amazonaws.com"
 
         // Repo names double as ECR repository names (slashes are allowed).
@@ -76,10 +80,14 @@ pipeline {
 
         stage('Docker: build images') {
             steps {
+                // VITE_API_BASE is baked into the frontend bundle at build time,
+                // so the EC2 public host must be supplied here (not just at
+                // compose-up). PUBLIC_HOST is a Jenkins global env var; it falls
+                // back to localhost for local/dev builds.
                 sh '''
                     docker build -t ${IMAGE_API}:${TAG} -t ${IMAGE_API}:latest .
                     docker build -t ${IMAGE_FRONTEND}:${TAG} -t ${IMAGE_FRONTEND}:latest \
-                        --build-arg VITE_API_BASE=http://localhost:8001 \
+                        --build-arg VITE_API_BASE=http://${PUBLIC_HOST:-localhost}:8001 \
                         ./frontend
                 '''
             }
@@ -139,13 +147,41 @@ pipeline {
             }
         }
 
-        stage('Deploy (compose up)') {
-            when { branch 'master' }
+        stage('Deploy (compose up on this EC2 host)') {
+            when {
+                allOf {
+                    branch 'master'
+                    expression { env.AWS_ACCOUNT?.trim() }
+                }
+            }
             steps {
-                // Reuses the :latest images tagged in the build stage
-                // (docker-compose.yml names them via image:). Needs .env
-                // present on the Docker host next to docker-compose.yml.
-                sh 'docker compose up -d'
+                // Jenkins runs ON the EC2 deploy host. Pull the images just
+                // pushed to ECR and (re)start the stack. docker-compose.yml's
+                // image: refs default to local names but honour the
+                // AGENT_API_IMAGE / FRONTEND_IMAGE overrides set below, so
+                // --no-build runs the pulled ECR images rather than rebuilding.
+                // .env must exist on this host next to docker-compose.yml.
+                withCredentials([usernamePassword(
+                    credentialsId: 'aws-creds',
+                    usernameVariable: 'AWS_ACCESS_KEY_ID',
+                    passwordVariable: 'AWS_SECRET_ACCESS_KEY'
+                )]) {
+                    sh '''
+                        set -e
+
+                        aws ecr get-login-password --region "$AWS_REGION" \
+                            | docker login --username AWS --password-stdin "$ECR_REGISTRY"
+
+                        export AGENT_API_IMAGE="${ECR_REGISTRY}/${IMAGE_API}:${TAG}"
+                        export FRONTEND_IMAGE="${ECR_REGISTRY}/${IMAGE_FRONTEND}:${TAG}"
+                        export PUBLIC_HOST="${PUBLIC_HOST:-localhost}"
+
+                        docker compose pull
+                        docker compose up -d --no-build --remove-orphans
+
+                        docker logout "$ECR_REGISTRY"
+                    '''
+                }
             }
         }
     }

@@ -24,7 +24,10 @@ services:
     restart: unless-stopped
 
   agent-api:
-    image: production-rag-llm/agent-api:latest
+    # Defaults to the locally built name; the CI deploy on EC2 overrides this
+    # with the full ECR ref (AGENT_API_IMAGE) so `compose up --no-build` runs
+    # the pulled image instead of rebuilding.
+    image: ${AGENT_API_IMAGE:-production-rag-llm/agent-api:latest}
     build:
       context: .
       dockerfile: Dockerfile
@@ -57,7 +60,8 @@ services:
     restart: unless-stopped
 
   frontend:
-    image: production-rag-llm/frontend:latest
+    # Defaults to the locally built name; CI deploy overrides with the ECR ref.
+    image: ${FRONTEND_IMAGE:-production-rag-llm/frontend:latest}
     build:
       context: ./frontend
       dockerfile: Dockerfile
