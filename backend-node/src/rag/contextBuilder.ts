@@ -3,7 +3,7 @@
  * Keeps augmentation transparent and auditable.
  */
 import { getLogger } from "../monitoring.js";
-import type { RetrievedChunk } from "./retriever.js";
+import type { RetrievedChunk } from "./retriever_types.js";
 
 const logger = getLogger("rag.context_builder");
 

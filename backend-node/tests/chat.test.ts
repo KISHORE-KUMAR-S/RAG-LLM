@@ -3,7 +3,7 @@ import request from "supertest";
 import { app, setComponents } from "../src/index.js";
 import { ResponseCache } from "../src/cache.js";
 import { MetricsCollector } from "../src/monitoring.js";
-import { SecurityPipeline } from "../src/security.js";
+import { SecurityPipeline } from "../src/security/index.js";
 import type { ProductionAgent } from "../src/agent.js";
 
 class FakeAgent {

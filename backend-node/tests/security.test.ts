@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { SecurityPipeline, PIIDetector } from "../src/security.js";
+import { SecurityPipeline, PIIDetector } from "../src/security/index.js";
 
 // InputSanitizer / OutputValidator are exercised through SecurityPipeline,
 // the public surface the API wires in (matching the Python integration).

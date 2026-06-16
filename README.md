@@ -254,6 +254,57 @@ docker compose up --build
 
 Brings up Ollama (loopback-only port) and the API on `:8001`. Pull models into the container volume once: `docker exec ollama ollama pull llama3.2` (and `nomic-embed-text`).
 
+## Node.js backend (`backend-node`)
+
+A TypeScript port of the Python backend with the **same HTTP contract** — same routes, request/response shapes, SSE protocol, security filters, RRF retrieval, and metrics. Either backend serves the same frontend interchangeably.
+
+| Python (`backend-python`) | Node (`backend-node`) |
+| --- | --- |
+| FastAPI + uvicorn | Express |
+| pydantic-settings | zod-validated env (`getSettings()`) |
+| slowapi | express-rate-limit |
+| LangGraph + ChatOllama (Python) | LangGraph.js + `@langchain/ollama` |
+| LanceDB (Python) + PyArrow | `@lancedb/lancedb` + `apache-arrow` |
+| pytest | vitest (88 tests) |
+
+Run (default port `8000`):
+
+```powershell
+cd backend-node
+npm install
+npm run dev          # tsx watch, :8000
+# or: npm run build && npm start
+```
+
+Scripts mirror the Python ones:
+
+```powershell
+npm run ingest           # bulk-ingest documents/ (.txt, .pdf via pdf-parse)
+npm run check-ingestion  # per-doc chunk summary
+npm run smoke            # live end-to-end check (needs Ollama running)
+npm test                 # vitest
+```
+
+Same env vars as the Python backend (see [Configuration](#configuration)), read from `backend-node/.env`. `PORT` (default `8000`) is Node-only.
+
+**Behavioural deltas** (port-forced):
+
+- Agent `baseUrl` is wired to `RAG_OLLAMA_URL` (Python `ChatOllama` defaults to localhost).
+- LangSmith tracing comes from `LANGCHAIN_*` env auto-pickup, not `@traceable` decorators.
+- LangGraph.js forbids a node named after a state channel, so the error node is `error_handler` (Python used `error`).
+- PDF ingestion uses `pdf-parse` (plain page text); the pdfplumber table→Markdown extraction is Python-only.
+
+### Switching backends from the frontend
+
+The frontend chat header has a backend toggle (Python / Node). The choice persists in `localStorage` and switching starts a fresh conversation thread (each backend keeps its own in-memory `MemorySaver`). Backend URLs come from `frontend/src/lib/api.ts`:
+
+| Env var | Default |
+| --- | --- |
+| `VITE_API_BASE_PYTHON` | `http://127.0.0.1:8001` |
+| `VITE_API_BASE_NODE` | `http://127.0.0.1:8000` |
+
+Run both backends at once (Python `:8001`, Node `:8000`); both already allow CORS from the Vite dev origin `:5173`.
+
 ## Configuration
 
 Environment variables (or `.env`), validated via pydantic-settings:
