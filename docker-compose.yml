@@ -2,84 +2,56 @@ services:
   ollama:
     image: ollama/ollama:latest
     container_name: ollama
-
-    # Loopback-only: host dev (uvicorn) can reach Ollama, but it is not
-    # exposed on the LAN. agent-api uses the internal network (ollama:11434).
     ports:
       - "127.0.0.1:11434:11434"
-
     volumes:
       - ollama_data:/root/.ollama
-
     environment:
       OLLAMA_KEEP_ALIVE: 24h
-
     healthcheck:
       test: ["CMD", "ollama", "ps"]
       interval: 15s
       timeout: 5s
       retries: 5
       start_period: 20s
-
     restart: unless-stopped
 
   agent-api:
-    # Defaults to the locally built name; the CI deploy on EC2 overrides this
-    # with the full ECR ref (AGENT_API_IMAGE) so `compose up --no-build` runs
-    # the pulled image instead of rebuilding.
     image: ${AGENT_API_IMAGE:-production-rag-llm/agent-api:latest}
     build:
-      context: .
+      context: ./backend-python
       dockerfile: Dockerfile
-
     container_name: production-llm-agent-api
-
     ports:
       - "8001:8001"
-
     env_file:
       - .env
-
     environment:
       APP_ENV: production
       LOG_LEVEL: INFO
       RAG_OLLAMA_URL: http://ollama:11434
       RAG_DB_PATH: /app/lancedb_data
-      # Browser origin allowed by CORS. PUBLIC_HOST defaults to localhost for
-      # local runs; on EC2 set it (in .env) to the instance's public DNS/IP.
-      CORS_ALLOW_ORIGINS: "http://${PUBLIC_HOST:-localhost}:5174,http://localhost:5174,http://127.0.0.1:5174"
-
+      CORS_ALLOW_ORIGINS: "http://${PUBLIC_HOST:-localhost}:5174,http://localhost:5174,http://127.0.0.1:5174,http://localhost:3001,http://127.0.0.1:3001"
     volumes:
       - lancedb_data:/app/lancedb_data
       - ./documents:/app/documents:ro
-
     depends_on:
       ollama:
         condition: service_healthy
-
     restart: unless-stopped
 
   frontend:
-    # Defaults to the locally built name; CI deploy overrides with the ECR ref.
     image: ${FRONTEND_IMAGE:-production-rag-llm/frontend:latest}
     build:
       context: ./frontend
       dockerfile: Dockerfile
       args:
-        # Baked into the JS bundle — points the browser at the host-published API
-        # port. PUBLIC_HOST defaults to localhost; set it in .env on EC2 to the
-        # instance public DNS/IP so the browser can reach the API.
         VITE_API_BASE: http://${PUBLIC_HOST:-localhost}:8001
-
     container_name: production-llm-frontend
-
-    # Port 5174 must match the agent-api CORS allowlist (app/main.py).
     ports:
       - "5174:80"
-
     depends_on:
       - agent-api
-
     restart: unless-stopped
 
 volumes:

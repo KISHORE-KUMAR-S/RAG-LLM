@@ -28,3 +28,7 @@ documents/*.pdf
 
 # Lance DB Chunks
 lancedb_data/*
+
+# Node.js
+backend-node/node_modules/
+backend-node/dist/
